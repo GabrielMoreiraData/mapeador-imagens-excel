@@ -951,6 +951,7 @@
   </main>
 
   <script src="vendor/exceljs.min.js"></script>
+  <script src="vendor/jszip.min.js"></script>
   <script>
     (() => {
       "use strict";
@@ -990,7 +991,7 @@
       // Mesmas fórmulas de cmParaPixels()/tamanhoEmPixels() de src/layout.js, cobertas por tests/layout.test.js.
       const DPI = 300;
       const QUALIDADE_JPEG = 0.92;
-      const TAMANHO_CAPA_CM = { largura: 6.8, altura: 6.5 };
+      const TAMANHO_CAPA_CM = { largura: 8.2, altura: 6.8 };
       const TAMANHO_REGISTRO_CM = { largura: 9.6, altura: 7.2 };
 
       // Áreas confirmadas da aba "Relatório de ensaio" (seção 5 do SPEC).
@@ -1259,7 +1260,7 @@
        * porque o Excel limita o deslocamento ao tamanho da célula da âncora.
        */
       function calcularAncora(area, tamanhoFotoCm, grade) {
-        let xPx = ((area.larguraCm - tamanhoFotoCm.largura) / 2) * PX_POR_CM;
+        let xPx = ((area.larguraCm - tamanhoFotoCm.largura) / 2) * PX_POR_CM + 12;
         let yPx = ((area.alturaCm - tamanhoFotoCm.altura) / 2) * PX_POR_CM;
         let coluna = letraParaIndice(area.colunaInicio);
         let linha = area.linhaInicio - 1;
@@ -1290,6 +1291,533 @@
         };
       }
       /* GRADE_FIM */
+
+      /* CIRURGIA_INICIO */
+      // Cirurgia no ZIP original (BRIEFING_AMOSTRA.md). O ExcelJS read+write
+      // descartava as partes que o Google Sheets adiciona (xl/metadata,
+      // xl/commentsmeta0, docProps/custom.xml) e o Excel abria o resultado
+      // pedindo recuperação. Aqui o .xlsx original é copiado inteiro e nenhuma
+      // parte preexistente é regravada:
+      // - o drawing da aba, se existir, é clonado para uma parte nova e as
+      //   fotos entram só na cópia (a aba passa a apontar para a cópia);
+      // - as mídias são arquivos novos em xl/media;
+      // - os .rels existentes recebem apenas inserção de <Relationship/> ou a
+      //   troca pontual do Target, nunca uma reserialização.
+      const NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+      const NS_REL_PACOTE = "http://schemas.openxmlformats.org/package/2006/relationships";
+      const NS_XDR = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+      const NS_DESENHO = "http://schemas.openxmlformats.org/drawingml/2006/main";
+      const TIPO_REL_DOCUMENTO = `${NS_REL}/officeDocument`;
+      const TIPO_REL_ABA = `${NS_REL}/worksheet`;
+      const TIPO_REL_DESENHO = `${NS_REL}/drawing`;
+      const TIPO_REL_IMAGEM = `${NS_REL}/image`;
+      const TIPO_CONTEUDO_DESENHO =
+        "application/vnd.openxmlformats-officedocument.drawing+xml";
+      const TIPO_MIDIA = {
+        jpeg: "image/jpeg",
+        jpg: "image/jpeg",
+        png: "image/png",
+        webp: "image/webp",
+        gif: "image/gif",
+      };
+      // Elementos que precisam vir depois de <drawing> no schema da aba.
+      const ELEMENTOS_DEPOIS_DO_DRAWING = [
+        "legacyDrawing",
+        "legacyDrawingHF",
+        "picture",
+        "oleObjects",
+        "controls",
+        "webPublishItems",
+        "tableParts",
+        "extLst",
+      ];
+
+      function escaparXml(valor) {
+        return String(valor)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+
+      function desescaparXml(valor) {
+        return String(valor)
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'")
+          .replace(/&amp;/g, "&");
+      }
+
+      /** Atributos de um trecho `nome="valor"` em um mapa simples. */
+      function atributosDe(miolo) {
+        const atributos = {};
+        const reAtributo = /([\w:.-]+)\s*=\s*"([^"]*)"/g;
+        let achado;
+
+        while ((achado = reAtributo.exec(miolo))) {
+          atributos[achado[1]] = desescaparXml(achado[2]);
+        }
+
+        return atributos;
+      }
+
+      /** Todas as tags `<nome .../>` do XML, com seus atributos. */
+      function tags(xml, nome) {
+        const encontradas = [];
+        const reTag = new RegExp(`<${nome}\\b([^>]*?)\\/?>`, "g");
+        let achado;
+
+        while ((achado = reTag.exec(xml))) {
+          encontradas.push(atributosDe(achado[1]));
+        }
+
+        return encontradas;
+      }
+
+      function pastaDe(caminho) {
+        const corte = caminho.lastIndexOf("/");
+
+        return corte < 0 ? "" : caminho.slice(0, corte);
+      }
+
+      /** Resolve um Target de relação (relativo à parte) em caminho do ZIP. */
+      function resolverCaminho(caminhoDaParte, alvo) {
+        const bruto = String(alvo).replace(/\\/g, "/");
+        const base = bruto.startsWith("/")
+          ? bruto.slice(1)
+          : `${pastaDe(caminhoDaParte)}/${bruto}`;
+        const saida = [];
+
+        for (const parte of base.split("/")) {
+          if (!parte || parte === ".") {
+            continue;
+          }
+
+          if (parte === "..") {
+            saida.pop();
+            continue;
+          }
+
+          saida.push(parte);
+        }
+
+        return saida.join("/");
+      }
+
+      /** Caminho relativo de `destino` visto a partir de `origem` (pasta). */
+      function caminhoRelativo(origem, destino) {
+        const de = origem ? origem.split("/") : [];
+        const para = destino.split("/");
+        let comum = 0;
+
+        while (comum < de.length && comum < para.length - 1 && de[comum] === para[comum]) {
+          comum += 1;
+        }
+
+        return [
+          ...new Array(de.length - comum).fill(".."),
+          ...para.slice(comum),
+        ].join("/");
+      }
+
+      function caminhoDasRelacoes(caminhoDaParte) {
+        const pasta = pastaDe(caminhoDaParte);
+        const arquivo = caminhoDaParte.slice(pasta.length + 1);
+
+        return `${pasta ? `${pasta}/` : ""}_rels/${arquivo}.rels`;
+      }
+
+      async function lerTexto(zip, caminho) {
+        const arquivo = zip.file(caminho);
+
+        return arquivo ? arquivo.async("string") : null;
+      }
+
+      async function lerRelacionamentos(zip, caminhoDaParte) {
+        const xml = await lerTexto(zip, caminhoDasRelacoes(caminhoDaParte));
+
+        return xml ? tags(xml, "Relationship") : [];
+      }
+
+      /**
+       * Adiciona um <Relationship/> novo antes de </Relationships>, sem
+       * remontar o XML: as relações originais ficam exatamente como estavam.
+       * Com `xmlRelacoes` nulo, cria o arquivo de relações do zero.
+       */
+      function adicionarRelacionamento(xmlRelacoes, relacao) {
+        const atributos = Object.entries(relacao)
+          .map(([chave, valor]) => ` ${chave}="${escaparXml(valor)}"`)
+          .join("");
+
+        if (!xmlRelacoes) {
+          return (
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+            `<Relationships xmlns="${NS_REL_PACOTE}"><Relationship${atributos}/></Relationships>`
+          );
+        }
+
+        if (!xmlRelacoes.includes("</Relationships>")) {
+          throw new Error("Arquivo inválido: relações sem fechamento.");
+        }
+
+        return xmlRelacoes.replace(
+          "</Relationships>",
+          `<Relationship${atributos}/></Relationships>`
+        );
+      }
+
+      /**
+       * Troca apenas o Target da relação indicada. Todo o resto do arquivo
+       * (outras relações, ordem, formatação e quebras de linha) permanece
+       * intocado, inclusive quando a aba já tinha relações.
+       */
+      function trocarTarget(xmlRelacoes, idRelacao, novoAlvo) {
+        if (!xmlRelacoes || !xmlRelacoes.includes("</Relationships>")) {
+          throw new Error("Arquivo inválido: relações da aba não encontradas.");
+        }
+
+        const reRelacao = /<Relationship\b[^>]*>/g;
+        let achado;
+
+        while ((achado = reRelacao.exec(xmlRelacoes))) {
+          const elemento = achado[0];
+
+          if (atributosDe(elemento).Id !== idRelacao) {
+            continue;
+          }
+
+          if (!/\bTarget\s*=\s*"/.test(elemento)) {
+            throw new Error("Arquivo inválido: relação do drawing sem Target.");
+          }
+
+          const atualizado = elemento.replace(
+            /\bTarget\s*=\s*"[^"]*"/,
+            `Target="${escaparXml(novoAlvo)}"`
+          );
+
+          return (
+            xmlRelacoes.slice(0, achado.index) +
+            atualizado +
+            xmlRelacoes.slice(achado.index + elemento.length)
+          );
+        }
+
+        throw new Error(`Arquivo inválido: relação '${idRelacao}' não encontrada.`);
+      }
+
+      /** Caminho da planilha (.xml) da aba pelo nome, sem depender do ExcelJS. */
+      async function caminhoDaAba(zip, nomeAba) {
+        const raiz = await lerTexto(zip, "_rels/.rels");
+        const relacoesRaiz = raiz ? tags(raiz, "Relationship") : [];
+        const documento = relacoesRaiz.find((relacao) => relacao.Type === TIPO_REL_DOCUMENTO);
+        const caminhoWorkbook = documento
+          ? resolverCaminho("", documento.Target)
+          : "xl/workbook.xml";
+        const xmlWorkbook = await lerTexto(zip, caminhoWorkbook);
+
+        if (!xmlWorkbook) {
+          throw new Error("Arquivo inválido: workbook.xml não encontrado.");
+        }
+
+        const aba = tags(xmlWorkbook, "sheet").find((item) => item.name === nomeAba);
+
+        if (!aba) {
+          throw new Error(`Arquivo inválido: aba '${nomeAba}' não encontrada.`);
+        }
+
+        const relacoes = await lerRelacionamentos(zip, caminhoWorkbook);
+        const relacao = relacoes.find((item) => item.Id === aba["r:id"]);
+
+        if (!relacao || relacao.Type !== TIPO_REL_ABA) {
+          throw new Error(`Arquivo inválido: planilha da aba '${nomeAba}' não encontrada.`);
+        }
+
+        return resolverCaminho(caminhoWorkbook, relacao.Target);
+      }
+
+      /** Próximo caminho livre do ZIP, para não sobrescrever partes originais. */
+      function caminhoLivre(zip, pasta, prefixo, sufixo) {
+        let numero = 1;
+
+        while (zip.file(`${pasta}/${prefixo}${numero}${sufixo}`)) {
+          numero += 1;
+        }
+
+        return `${pasta}/${prefixo}${numero}${sufixo}`;
+      }
+
+      /**
+       * Caminho de uma mídia nova em xl/media. O nome usa só letras e números
+       * (foto1.jpeg): é o formato que o ExcelJS e outros leitores reconhecem.
+       */
+      function caminhoMidiaLivre(zip, indice, extensao) {
+        let sufixo = "";
+        let sequencia = 0;
+        let caminho = `xl/media/foto${indice + 1}${sufixo}.${extensao}`;
+
+        while (zip.file(caminho)) {
+          sequencia += 1;
+          sufixo = String.fromCharCode(96 + sequencia);
+          caminho = `xl/media/foto${indice + 1}${sufixo}.${extensao}`;
+        }
+
+        return caminho;
+      }
+
+      /** Próximo rId livre de uma lista de relações. */
+      function proximoIdRelacao(relacoes) {
+        let maior = 0;
+
+        for (const relacao of relacoes) {
+          const achado = /^rId(\d+)$/.exec(relacao.Id || "");
+
+          if (achado) {
+            maior = Math.max(maior, Number(achado[1]));
+          }
+        }
+
+        return `rId${maior + 1}`;
+      }
+
+      /** Próximo id de forma (xdr:cNvPr) livre dentro do drawing. */
+      function proximoIdForma(xmlDesenho) {
+        let proximo = 1;
+        const reId = /<xdr:cNvPr\b[^>]*\bid="(\d+)"/g;
+        let achado;
+
+        while ((achado = reId.exec(xmlDesenho))) {
+          proximo = Math.max(proximo, Number(achado[1]) + 1);
+        }
+
+        return proximo;
+      }
+
+      /** Uma foto ancorada na célula, com o tamanho final já calculado. */
+      function ancoraXml(ancora, idForma, nomeMidia, idRelacao) {
+        const cx = Math.round(ancora.larguraPx * EMU_POR_PX);
+        const cy = Math.round(ancora.alturaPx * EMU_POR_PX);
+
+        return [
+          "<xdr:oneCellAnchor>",
+          `<xdr:from><xdr:col>${ancora.coluna}</xdr:col>` +
+            `<xdr:colOff>${ancora.deslocamentoXEmu}</xdr:colOff>` +
+            `<xdr:row>${ancora.linha}</xdr:row>` +
+            `<xdr:rowOff>${ancora.deslocamentoYEmu}</xdr:rowOff></xdr:from>`,
+          `<xdr:ext cx="${cx}" cy="${cy}"/>`,
+          "<xdr:pic>",
+          `<xdr:nvPicPr><xdr:cNvPr id="${idForma}" name="${escaparXml(nomeMidia)}"/>` +
+            '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>',
+          `<xdr:blipFill><a:blip xmlns:r="${NS_REL}" r:embed="${idRelacao}"/>` +
+            "<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>",
+          '<xdr:spPr><a:xfrm><a:off x="0" y="0"/>' +
+            `<a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>',
+          "</xdr:pic>",
+          "<xdr:clientData/>",
+          "</xdr:oneCellAnchor>",
+        ].join("");
+      }
+
+      /** Insere `<drawing r:id>` na aba respeitando a ordem do schema. */
+      function inserirDesenhoNaAba(xmlAba, idRelacao) {
+        const elemento = `<drawing r:id="${idRelacao}"/>`;
+
+        for (const nome of ELEMENTOS_DEPOIS_DO_DRAWING) {
+          const posicao = xmlAba.search(new RegExp(`<${nome}\\b`));
+
+          if (posicao >= 0) {
+            return xmlAba.slice(0, posicao) + elemento + xmlAba.slice(posicao);
+          }
+        }
+
+        return xmlAba.replace("</worksheet>", `${elemento}</worksheet>`);
+      }
+
+      /** Garante os tipos de conteúdo das mídias e do drawing novo. */
+      async function garantirTiposDeConteudo(zip, extensoes, caminhoDesenhoNovo) {
+        const caminho = "[Content_Types].xml";
+        let xml = await lerTexto(zip, caminho);
+
+        if (!xml) {
+          throw new Error("Arquivo inválido: [Content_Types].xml não encontrado.");
+        }
+
+        const padroes = new Set(
+          tags(xml, "Default").map((item) => String(item.Extension || "").toLowerCase())
+        );
+        const sobrescritas = new Set(tags(xml, "Override").map((item) => item.PartName));
+        let adicoes = "";
+
+        for (const extensao of extensoes) {
+          if (padroes.has(extensao)) {
+            continue;
+          }
+
+          adicoes += `<Default Extension="${extensao}" ContentType="${TIPO_MIDIA[extensao] || "application/octet-stream"}"/>`;
+          padroes.add(extensao);
+        }
+
+        if (caminhoDesenhoNovo && !sobrescritas.has(`/${caminhoDesenhoNovo}`)) {
+          adicoes += `<Override PartName="/${caminhoDesenhoNovo}" ContentType="${TIPO_CONTEUDO_DESENHO}"/>`;
+        }
+
+        if (adicoes) {
+          zip.file(caminho, xml.replace("</Types>", `${adicoes}</Types>`));
+        }
+      }
+
+      /**
+       * Devolve o .xlsx com as fotos inseridas, sem reescrever o pacote.
+       * Nenhuma parte preexistente é regravada: o drawing da aba é copiado
+       * para uma parte nova (as fotos entram só na cópia), as mídias são
+       * arquivos novos e os .rels existentes recebem apenas inserção de
+       * relação ou a troca pontual do Target. Todas as outras partes,
+       * inclusive as do Google Sheets, ficam byte a byte iguais.
+       * @param {ArrayBuffer|Uint8Array} bytesModelo .xlsx original
+       * @param {string} nomeAba aba que recebe as fotos
+       * @param {Array<{buffer: ArrayBuffer, extensao?: string}>} fotos
+       * @param {Array<object>} ancoras saída de calcularAncora(), na mesma ordem
+       * @param {{loadAsync: Function}} biblioteca JSZip
+       * @returns {Promise<Uint8Array>}
+       */
+      async function inserirFotosNoZip(bytesModelo, nomeAba, fotos, ancoras, biblioteca) {
+        if (!biblioteca || typeof biblioteca.loadAsync !== "function") {
+          throw new Error("Biblioteca de arquivos .zip não disponível.");
+        }
+
+        const zip = await biblioteca.loadAsync(bytesModelo);
+        const caminhoAba = await caminhoDaAba(zip, nomeAba);
+        const xmlAba = await lerTexto(zip, caminhoAba);
+
+        if (!xmlAba) {
+          throw new Error(`Arquivo inválido: planilha da aba '${nomeAba}' não encontrada.`);
+        }
+
+        const caminhoRelacoesAba = caminhoDasRelacoes(caminhoAba);
+        const relacoesAba = await lerRelacionamentos(zip, caminhoAba);
+        const xmlRelacoesAba = await lerTexto(zip, caminhoRelacoesAba);
+        const desenhoDaAba = tags(xmlAba, "drawing")[0];
+        let caminhoDesenhoOriginal = null;
+
+        if (desenhoDaAba) {
+          const relacaoDesenho = relacoesAba.find(
+            (item) => item.Id === desenhoDaAba["r:id"] && item.Type === TIPO_REL_DESENHO
+          );
+
+          if (!relacaoDesenho) {
+            throw new Error("Arquivo inválido: relação do drawing da aba não encontrada.");
+          }
+
+          caminhoDesenhoOriginal = resolverCaminho(caminhoAba, relacaoDesenho.Target);
+        }
+
+        // O drawing sempre nasce em um caminho livre: o original (quando
+        // existe) é copiado para esta parte nova e nunca é reescrito.
+        const caminhoDesenho = caminhoLivre(zip, "xl/drawings", "drawing", ".xml");
+        const xmlDesenhoOriginal = caminhoDesenhoOriginal
+          ? await lerTexto(zip, caminhoDesenhoOriginal)
+          : null;
+        const xmlRelacoesDesenhoOriginal = caminhoDesenhoOriginal
+          ? await lerTexto(zip, caminhoDasRelacoes(caminhoDesenhoOriginal))
+          : null;
+        let xmlDesenho = xmlDesenhoOriginal;
+
+        if (caminhoDesenhoOriginal && !xmlDesenho) {
+          throw new Error("Arquivo inválido: drawing da aba não encontrado.");
+        }
+
+        if (!xmlDesenho) {
+          xmlDesenho =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+            `<xdr:wsDr xmlns:xdr="${NS_XDR}" xmlns:a="${NS_DESENHO}"></xdr:wsDr>`;
+        }
+
+        if (!xmlDesenho.includes("</xdr:wsDr>")) {
+          throw new Error("Arquivo inválido: drawing da aba sem fechamento.");
+        }
+
+        const relacoesDesenho = xmlRelacoesDesenhoOriginal
+          ? tags(xmlRelacoesDesenhoOriginal, "Relationship")
+          : [];
+        let idRelacao = Number(proximoIdRelacao(relacoesDesenho).slice(3));
+        let idForma = proximoIdForma(xmlDesenho);
+        const novasRelacoes = [];
+        const extensoes = new Set();
+        const ancorasXml = fotos.map((foto, indice) => {
+          const extensao = String(foto.extensao || "jpeg").toLowerCase();
+          const caminhoMidia = caminhoMidiaLivre(zip, indice, extensao);
+
+          extensoes.add(extensao);
+          zip.file(caminhoMidia, foto.buffer);
+
+          const relacao = `rId${idRelacao}`;
+          const forma = idForma;
+
+          novasRelacoes.push({
+            Id: relacao,
+            Type: TIPO_REL_IMAGEM,
+            Target: caminhoRelativo(pastaDe(caminhoDesenho), caminhoMidia),
+          });
+          idRelacao += 1;
+          idForma += 1;
+
+          return ancoraXml(ancoras[indice], forma, `foto-${indice + 1}.${extensao}`, relacao);
+        });
+
+        zip.file(caminhoDesenho, xmlDesenho.replace("</xdr:wsDr>", `${ancorasXml.join("")}</xdr:wsDr>`));
+
+        // As relações do drawing clonado são copiadas como estão (os Targets
+        // continuam válidos, pois a cópia fica na mesma pasta) e só recebem
+        // as relações novas das fotos.
+        let xmlRelacoesDesenho = xmlRelacoesDesenhoOriginal;
+
+        for (const relacao of novasRelacoes) {
+          xmlRelacoesDesenho = adicionarRelacionamento(xmlRelacoesDesenho, relacao);
+        }
+
+        zip.file(caminhoDasRelacoes(caminhoDesenho), xmlRelacoesDesenho);
+
+        if (desenhoDaAba) {
+          // A aba já aponta para um drawing: a cópia assume o lugar dele e só
+          // o Target da relação muda. O drawing original (e seus .rels) fica
+          // intacto no pacote, e a aba não é regravada.
+          zip.file(
+            caminhoRelacoesAba,
+            trocarTarget(
+              xmlRelacoesAba,
+              desenhoDaAba["r:id"],
+              caminhoRelativo(pastaDe(caminhoAba), caminhoDesenho)
+            )
+          );
+        } else {
+          const idRelacaoDesenho = proximoIdRelacao(relacoesAba);
+
+          // Insere a relação do drawing novo sem tocar nas que já existiam
+          // (inclusive quando a aba já tinha um sheetN.xml.rels).
+          zip.file(
+            caminhoRelacoesAba,
+            adicionarRelacionamento(xmlRelacoesAba, {
+              Id: idRelacaoDesenho,
+              Type: TIPO_REL_DESENHO,
+              Target: caminhoRelativo(pastaDe(caminhoAba), caminhoDesenho),
+            })
+          );
+          zip.file(caminhoAba, inserirDesenhoNaAba(xmlAba, idRelacaoDesenho));
+        }
+
+        await garantirTiposDeConteudo(zip, extensoes, caminhoDesenho);
+
+        return zip.generateAsync({
+          type: "uint8array",
+          compression: "DEFLATE",
+          compressionOptions: { level: 6 },
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+      }
+      /* CIRURGIA_FIM */
 
       /**
        * Carrega a imagem via <img> + blob URL, usada quando o ambiente não
@@ -2276,13 +2804,13 @@
       }
 
       /**
-       * Carrega uma cópia do modelo em memória e insere as fotos processadas
-       * na aba "Relatório de ensaio" (RF09, RF11 e seção 5 do SPEC).
-       * Só imagens são adicionadas: nenhuma célula, fórmula ou aba é alterada.
-       * Posições sem foto ficam vazias, sem erro.
-       * @returns {Promise<ExcelJS.Workbook>}
+       * Calcula a âncora de cada foto processada no modelo (seção 5 do SPEC).
+       * O ExcelJS é usado apenas para LER a grade da aba "Relatório de
+       * ensaio": a gravação do .xlsx é feita por inserirFotosNoZip(), que não
+       * reescreve o pacote e preserva as partes do Google Sheets.
+       * @returns {Promise<Array<object>>}
        */
-      async function montarRelatorio() {
+      async function calcularAncorasDasFotos() {
         if (!estado.modelo) {
           throw new Error(ERRO_SEM_MODELO);
         }
@@ -2300,39 +2828,22 @@
           throw new Error(`Arquivo inválido: aba '${ABA_OBRIGATORIA}' não encontrada.`);
         }
 
-        estado.fotos.forEach((foto, indice) => {
+        return estado.fotos.map((foto, indice) => {
           const area = AREAS_FOTO[indice];
           const grade = gradeDaArea(planilha, area);
-          const ancora = calcularAncora(
+
+          return calcularAncora(
             { ...area, ...areaEmCm(grade) },
             tamanhoFinalCm(indice),
             grade
           );
-          const imageId = workbook.addImage({
-            buffer: foto.buffer,
-            extension: foto.extensao || "jpeg",
-            name: `foto-${indice}`,
-          });
-
-          planilha.addImage(imageId, {
-            tl: {
-              nativeCol: ancora.coluna,
-              nativeColOff: ancora.deslocamentoXEmu,
-              nativeRow: ancora.linha,
-              nativeRowOff: ancora.deslocamentoYEmu,
-            },
-            ext: { width: ancora.larguraPx, height: ancora.alturaPx },
-            editAs: "oneCell",
-          });
         });
-
-        return workbook;
       }
 
       /**
        * Gera o .xlsx com as fotos e dispara o download (RF10 e RF11).
-       * `montarRelatorio` trabalha sobre uma cópia em memória do modelo, então
-       * o arquivo original nunca é alterado. O nome do download vem do campo
+       * A geração trabalha sobre uma cópia em memória do modelo, então o
+       * arquivo original nunca é alterado. O nome do download vem do campo
        * "Nome do arquivo" (A2) e o Blob usa o MIME oficial de .xlsx.
        */
       async function gerarRelatorio() {
@@ -2353,11 +2864,19 @@
 
           exibirProgresso("Preparando o modelo…", 20);
           await aguardarPintura();
-          const workbook = await montarRelatorio();
+          const ancoras = await calcularAncorasDasFotos();
 
           exibirProgresso("Inserindo as fotos…", 60);
           await aguardarPintura();
-          const buffer = await workbook.xlsx.writeBuffer();
+          // Cirurgia no ZIP original: só adiciona as fotos ao pacote, sem
+          // ExcelJS read+write, que corrompia exports do Google Sheets.
+          const buffer = await inserirFotosNoZip(
+            estado.modelo.buffer,
+            ABA_OBRIGATORIA,
+            estado.fotos,
+            ancoras,
+            JSZip
+          );
 
           exibirProgresso("Finalizando o arquivo…", 90);
           const blob = new Blob([buffer], { type: MIME_XLSX });
@@ -2410,6 +2929,15 @@
           mostrarMensagemEm(mensagem,
             "erro",
             "Não foi possível carregar a biblioteca de planilhas.",
+            "Confirme se a pasta vendor/ acompanha o index.html."
+          );
+          return;
+        }
+
+        if (typeof JSZip === "undefined" || typeof JSZip.loadAsync !== "function") {
+          mostrarMensagemEm(mensagem,
+            "erro",
+            "Não foi possível carregar a biblioteca de arquivos .zip.",
             "Confirme se a pasta vendor/ acompanha o index.html."
           );
           return;
