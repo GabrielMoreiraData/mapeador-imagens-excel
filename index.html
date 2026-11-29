@@ -1260,7 +1260,7 @@
        * porque o Excel limita o deslocamento ao tamanho da célula da âncora.
        */
       function calcularAncora(area, tamanhoFotoCm, grade) {
-        let xPx = ((area.larguraCm - tamanhoFotoCm.largura) / 2) * PX_POR_CM + 12;
+        let xPx = ((area.larguraCm - tamanhoFotoCm.largura) / 2) * PX_POR_CM;
         let yPx = ((area.alturaCm - tamanhoFotoCm.altura) / 2) * PX_POR_CM;
         let coluna = letraParaIndice(area.colunaInicio);
         let linha = area.linhaInicio - 1;

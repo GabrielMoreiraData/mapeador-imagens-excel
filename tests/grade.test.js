@@ -32,6 +32,11 @@ function constanteDoHtml(nome) {
 const PX_POR_CM = constanteDoHtml("PX_POR_CM");
 const EMU_POR_PX = constanteDoHtml("EMU_POR_PX");
 
+// Tamanhos finais das fotos, lidos de index.html para o teste não voltar a
+// divergir quando a decisão de projeto mudar (hoje a foto preenche a área).
+const TAMANHO_CAPA_CM = constanteDoHtml("TAMANHO_CAPA_CM");
+const TAMANHO_REGISTRO_CM = constanteDoHtml("TAMANHO_REGISTRO_CM");
+
 const {
   alturaLinhaEmPixels,
   areaEmCm,
@@ -87,31 +92,31 @@ const CAMINHO_SANITIZADO = path.join(RAIZ, "assets", "modelo", "ori - Copia.xlsx
 const CAMINHO_EXEMPLO = path.join(RAIZ, "assets", "modelo", "modelo-exemplo-ficticio.xlsx");
 const ABA = "Relatório de ensaio";
 
-/** Modelo sanitizado (fictício) e modelo de exemplo, carregados uma vez. */
-let modelosCarregados;
+// O modelo sanitizado é local e não é versionado; sem ele, os testes que
+// dependem das medidas reais são ignorados (o CI usa só o modelo fictício).
+const TEM_SANITIZADO = fs.existsSync(CAMINHO_SANITIZADO);
 
-function modelos() {
-  if (!modelosCarregados) {
-    modelosCarregados = (async () => {
-      const carregar = async (caminho) => {
+/** Modelos carregados sob demanda, um cache por caminho. */
+const modelosCarregados = new Map();
+
+function modelo(caminho) {
+  if (!modelosCarregados.has(caminho)) {
+    modelosCarregados.set(
+      caminho,
+      (async () => {
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(fs.readFileSync(caminho));
         return workbook.getWorksheet(ABA);
-      };
-
-      return {
-        sanitizado: await carregar(CAMINHO_SANITIZADO),
-        exemplo: await carregar(CAMINHO_EXEMPLO),
-      };
-    })();
+      })()
+    );
   }
 
-  return modelosCarregados;
+  return modelosCarregados.get(caminho);
 }
 
 /** Tamanho final da foto na posição (seção 5 do SPEC). */
 const tamanhoFoto = (indice) =>
-  indice === 0 ? { largura: 6.8, altura: 6.5 } : { largura: 9.6, altura: 7.2 };
+  indice === 0 ? TAMANHO_CAPA_CM : TAMANHO_REGISTRO_CM;
 
 /** Margens da foto em relação à área, em pixels, a partir da âncora gravada. */
 function margensDaFoto(area, foto, grade, ancora) {
@@ -163,9 +168,9 @@ describe("conversão de largura de coluna (unidade gravada no .xlsx)", () => {
   });
 });
 
-describe("grade real do modelo sanitizado", () => {
+describe.skipIf(!TEM_SANITIZADO)("grade real do modelo sanitizado", () => {
   it("mede a largura dos registros em 11,642 cm, como o Excel", async () => {
-    const { sanitizado } = await modelos();
+    const sanitizado = await modelo(CAMINHO_SANITIZADO);
     const grade = gradeDaArea(sanitizado, AREAS_FOTO[1]);
 
     expect(grade.colunas).toEqual([66, 61, 66, 60, 60, 60, 67]);
@@ -182,7 +187,7 @@ describe("grade real do modelo sanitizado", () => {
   });
 
   it("zera as linhas ocultas 13 a 15 e deixa a capa com 7,25 cm", async () => {
-    const { sanitizado } = await modelos();
+    const sanitizado = await modelo(CAMINHO_SANITIZADO);
     const grade = gradeDaArea(sanitizado, AREAS_FOTO[0]);
 
     // Grade G10:K22: as linhas 13, 14 e 15 estão ocultas no modelo.
@@ -198,7 +203,7 @@ describe("grade real do modelo sanitizado", () => {
   });
 
   it("reproduz a assimetria medida no Excel antes da correção", async () => {
-    const { sanitizado } = await modelos();
+    const sanitizado = await modelo(CAMINHO_SANITIZADO);
     const area = AREAS_FOTO[1];
     const foto = tamanhoFoto(1);
     const larguraAntigaPx = 475; // soma da regra antiga (12,568 cm)
@@ -219,11 +224,11 @@ describe("grade real do modelo sanitizado", () => {
   });
 });
 
-describe("centralização na grade do Excel", () => {
+describe.skipIf(!TEM_SANITIZADO)("centralização na grade do Excel", () => {
   it.each(AREAS_FOTO.map((area, indice) => ({ ...area, indice })))(
     "centraliza $posicao em $colunaInicio$linhaInicio:$colunaFim$linhaFim",
     async (area) => {
-      const { sanitizado } = await modelos();
+      const sanitizado = await modelo(CAMINHO_SANITIZADO);
       const indice = area.indice;
       const grade = gradeDaArea(sanitizado, area);
       const foto = tamanhoFoto(indice);
@@ -250,7 +255,7 @@ describe("centralização na grade do Excel", () => {
 
 describe("modelo sem larguras gravadas (colunas padrão do Excel)", () => {
   it("usa 64 px por coluna e 20 px por linha quando o XML não traz medidas", async () => {
-    const { exemplo } = await modelos();
+    const exemplo = await modelo(CAMINHO_EXEMPLO);
     const grade = gradeDaArea(exemplo, AREAS_FOTO[0]);
 
     expect(exemplo.properties.defaultColWidth).toBeUndefined();
