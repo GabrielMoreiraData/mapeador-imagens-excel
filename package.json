@@ -4,6 +4,7 @@
   "private": true,
   "description": "Gerador de relatório de ensaio com fotos, executado no navegador sem instalação.",
   "license": "MIT",
+  "homepage": "https://gabrielmoreiradata.github.io/mapeador-imagens-excel/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/GabrielMoreiraData/mapeador-imagens-excel.git"

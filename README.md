@@ -9,6 +9,14 @@ local: nenhum arquivo é enviado para servidor.
 - **Interface:** português (Brasil)
 - **Navegadores:** Chrome e Edge atualizados
 
+## Demo
+
+A versão publicada fica em
+<https://gabrielmoreiradata.github.io/mapeador-imagens-excel/>. O workflow
+`.github/workflows/pages.yml` publica o `index.html` e as pastas `vendor/` e
+`assets/` a cada push na `main`. Todos os caminhos são relativos e nada é
+carregado de fora.
+
 ## Como usar
 
 1. Abra o `index.html` com duplo clique ou rode um servidor local (veja
@@ -126,7 +134,7 @@ Ele serve para testes e demonstração; **não substitui o modelo real**.
 
 - [ ] Adicionar captura de tela da interface (veja
       [Captura de tela](#captura-de-tela)).
-- [ ] Publicar a demo no GitHub Pages.
+- [x] Publicar a demo no GitHub Pages.
 - [ ] Validar as medidas com o modelo real, fora do repositório.
 - [ ] Reordenar fotos por arrastar e soltar, além das setas.
 - [ ] Exportar também em PDF.
