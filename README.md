@@ -123,6 +123,7 @@ package.json                   scripts, metadados e dependências de dev
 package-lock.json              versões travadas das dependências de dev
 LICENSE                        licença MIT do projeto
 THIRD_PARTY_NOTICES.md         créditos e licenças das bibliotecas
+AGENTS.md                      regras para agentes de IA
 README.md                      este arquivo
 ```
 
