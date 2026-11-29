@@ -2,8 +2,16 @@
   "name": "relatorio-ensaio-fotos",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "description": "Gerador de relatório de ensaio com fotos, executado no navegador sem instalação.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GabrielMoreiraData/mapeador-imagens-excel.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
   "scripts": {
     "test": "vitest run",
     "dev": "http-server . -p 5173 -c-1"
