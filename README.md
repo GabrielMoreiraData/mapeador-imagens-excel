@@ -1,130 +1,162 @@
 # Relatório de ensaio com fotos
 
-Gerador de relatório de ensaio que roda direto no navegador, sem instalação:
-o usuário arrasta o modelo `.xlsx` e até 8 fotos, confere a posição de cada
-foto e baixa o relatório pronto. Todo o processamento acontece localmente —
-nenhum arquivo é enviado para servidor.
+Aplicação de página única que insere até 8 fotos em um modelo `.xlsx` de
+relatório de ensaio, direto no navegador. O usuário arrasta o modelo e as
+fotos, confere a prévia e baixa a planilha pronta. Todo o processamento é
+local: nenhum arquivo é enviado para servidor.
 
-A especificação completa está em [SPEC.md](SPEC.md).
+- **Versão:** 0.1.0 (protótipo funcional)
+- **Interface:** português (Brasil)
+- **Navegadores:** Chrome e Edge atualizados
 
-## Como abrir o projeto
+## Como usar
 
-1. **Direto no navegador:** dê duplo clique em `index.html` (Chrome ou Edge
-   atualizados).
-2. **Servidor estático local:**
+1. Abra o `index.html` com duplo clique ou rode um servidor local (veja
+   [Como abrir](#como-abrir)).
+2. **Modelo:** arraste o `.xlsx` ou clique para escolher. O arquivo precisa
+   conter a aba **"Relatório de ensaio"** com as 8 áreas de foto já mescladas.
+   O arquivo original nunca é alterado.
+3. **Fotos:** arraste de 1 a 8 imagens JPG, PNG ou WEBP. A primeira posição é
+   a **Capa** e as demais são os **Registros 1 a 7**.
+   - As setas **←** e **→** trocam a foto com a posição vizinha (a seta ← do
+     Registro 1 troca com a Capa).
+   - **×** remove a foto; as seguintes sobem de posição e o contador é
+     atualizado.
+   - Posições sem foto continuam vazias e não geram erro.
+4. **Nome do arquivo:** o campo no card **Gerar** já vem com o nome do modelo,
+   sem a extensão. O texto pode ser editado; a extensão `.xlsx` é fixa. Nomes
+   inválidos no Windows (caracteres proibidos, nomes reservados, ponto ou
+   espaço no fim) mostram erro e desabilitam o botão.
+5. **Gerar:** com o modelo e pelo menos uma foto, clique em **Gerar
+   relatório**. O download começa automaticamente, com barra de progresso e
+   mensagem de confirmação.
+
+As fotos são **esticadas para preencher a área** disponível, sem faixas
+brancas. Isso pode mudar a proporção da imagem: é uma decisão de projeto, não
+um defeito. As abas **Dados** e **Formulário**, as fórmulas, os estilos e as
+demais partes do arquivo são preservados.
+
+## Como abrir
+
+Não é necessário instalar nada para usar a aplicação.
+
+1. **Direto no navegador:** dê duplo clique em `index.html`.
+2. **Servidor estático local** (requer Node.js 20+):
    ```bash
+   npm install
    npm run dev
    ```
    Depois acesse <http://localhost:5173>.
 
-Não é necessário instalar nada para usar a aplicação. As dependências de
-desenvolvimento já estão em `node_modules/` (que não é versionado).
+As dependências de desenvolvimento ficam em `node_modules/`, que não é
+versionado.
 
-## Como usar
+## Privacidade
 
-1. **Modelo:** arraste o `.xlsx` ou clique para escolher. O arquivo precisa
-   conter a aba **"Relatório de ensaio"**. Nada é gravado no arquivo original.
-2. **Fotos:** arraste de 1 a 8 imagens JPG, PNG ou WEBP. A primeira posição é
-   a **Capa** e as demais são os **Registros 1 a 7**.
-   - Use as setas **←** e **→** de cada miniatura para trocar a foto com a
-     posição vizinha (a seta ← do Registro 1 troca com a Capa).
-   - Use **×** para remover uma foto. As seguintes sobem de posição e o
-     contador é atualizado.
-   - Posições sem foto continuam vazias e não geram erro.
-3. **Gerar:** com o modelo e pelo menos uma foto, clique em **Gerar
-   relatório**. O download de `<nome-do-modelo>-com-fotos.xlsx` começa
-   automaticamente, com barra de progresso e mensagem de confirmação.
-
-As fotos são ajustadas sem corte (300 dpi) e centralizadas nas áreas da aba
-"Relatório de ensaio". As abas **Dados** e **Formulário**, fórmulas e
-formatações existentes são preservadas.
+- A aplicação **não faz requisições de rede**: não há CDN, telemetria,
+  analytics ou cookies.
+- O modelo e as fotos são lidos e processados na memória do navegador. Nada é
+  enviado, salvo em servidor ou persistido entre sessões.
+- O repositório contém apenas assets fictícios. Nunca coloque fotos, planilhas
+  ou dados reais aqui; `assets/dados-reais/` está no `.gitignore` por
+  segurança.
 
 ## Como testar
 
+Requisitos: Node.js 20+ e npm.
+
 ```bash
+npm ci
 npm test
 ```
 
 Os testes usam [Vitest](https://vitest.dev/) e não precisam de navegador:
 
-- `tests/layout.test.js`: funções puras de cálculo (áreas, âncora, ajuste sem
-  corte etc.).
-- `tests/preservacao.test.js`: insere de 1 a 8 fotos em uma cópia do modelo e
-  confere que valores, fórmulas, estilos, mesclagens, dimensões e abas
-  permanecem iguais.
-- `tests/ordenacao.test.js`: troca e remoção de fotos usadas pelas setas
-  (RF06).
+- `tests/layout.test.js`: funções puras de cálculo (áreas, âncora, conversão
+  de medidas, rotação e ordenação).
+- `tests/grade.test.js`: medidas reais da grade do Excel e centralização das
+  fotos. Os testes que dependem do modelo sanitizado local são ignorados
+  automaticamente quando ele não está presente.
+- `tests/nome-arquivo.test.js`: nome padrão, extensão fixa e validação de
+  nomes do Windows.
+- `tests/ordenacao.test.js`: troca e remoção de fotos.
+- `tests/rotacao.test.js`: orientação EXIF e rotação manual.
+- `tests/preservacao.test.js`: insere de 1 a 8 fotos em uma cópia do modelo
+  fictício e confere que valores, fórmulas, estilos, mesclagens, dimensões e
+  abas permanecem iguais.
 
-O projeto se chama `relatorio-ensaio-fotos` e roda em qualquer pasta sem `#` no
-caminho. (O local anterior, dentro de uma pasta com `#`, quebrava o
-Vite/Vitest.)
+## Tecnologias
 
-## Assets fictícios
+- **HTML, CSS e JavaScript puro**, em um único `index.html` (sem framework e
+  sem build).
+- [ExcelJS 4.4.0](https://github.com/exceljs/exceljs): leitura da grade da
+  planilha para calcular posição e tamanho das fotos.
+- [JSZip 3.10.2](https://stuk.github.io/jszip/): edição cirúrgica do pacote
+  `.xlsx`, preservando as partes originais.
+- [Vitest 5.1.0](https://vitest.dev/): testes automatizados.
+- [http-server 14.1.1](https://github.com/http-party/http-server): servidor
+  estático de desenvolvimento.
 
-Todo conteúdo em `assets/` é **fictício** e serve apenas para desenvolvimento.
-Nunca coloque fotos, planilhas ou dados reais no repositório.
-
-- `assets/modelo/modelo-exemplo-ficticio.xlsx`: modelo de exemplo com a aba
-  **"Relatório de ensaio"**, as 8 áreas da seção 5 da SPEC já mescladas
-  (`G10:K22`, `C185:I199`, `C206:I220`, `C221:I235`, `C250:I264`, `C265:I279`,
-  `C294:I308`, `C309:I323`) e uma aba **"Dados"** vazia. As dimensões de
-  colunas/linhas são as padrão (Calibri 11); **não substitui o modelo real**.
-- `assets/fotos-exemplo/`: 8 imagens fictícias — `capa.jpg` e
-  `registro-1.jpg` a `registro-7.jpg` — com proporções variadas (retrato,
-  paisagem, quadrada) para exercitar o ajuste sem corte.
-
-## Bibliotecas embutidas (`vendor/`)
-
-Versões fixadas, baixadas dos builds oficiais (licença MIT):
-
-| Arquivo | Versão | Tamanho | SHA-256 |
-|---|---|---|---|
-| `vendor/exceljs.min.js` | 4.4.0 | 947.702 bytes | `7E49DA68588E250DBB8BBA190D2CAA8AB3787CC0284BDA1D8B2F805C4DF742C9` |
-| `vendor/jszip.min.js` | 3.10.2 | 97.781 bytes | `7F839B2D4688B845C105EBF5D2F9803075F91EA0FE72BDAAC176C3A04DD3D2C1` |
-
-O ExcelJS é carregado localmente por `index.html`, então a aplicação funciona
-offline.
+As bibliotecas de `vendor/` são versionadas e carregadas localmente, então a
+aplicação funciona offline. Versões, licenças e hashes estão em
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Estrutura
 
 ```
-index.html                          aplicação (HTML, CSS e JS embutidos)
-SPEC.md                             especificação completa (não alterar)
-README.md                           este arquivo
-AGENTS.md                           regras para agentes de IA
-PLAN.md                             plano de etapas
-TASKS.md                            etapa atual em detalhe
-STATUS.md                           andamento de cada etapa
-REVIEW.md                           resultado das revisões
-package.json                        scripts de teste e servidor local
-package-lock.json                   versões travadas das dependências de dev
-src/layout.js                       funções puras de cálculo
-tests/layout.test.js                testes das funções puras
-tests/preservacao.test.js           teste de preservação do modelo
-tests/ordenacao.test.js             testes de troca/remoção de fotos
-assets/modelo/                      modelo .xlsx fictício de exemplo
-assets/fotos-exemplo/               8 fotos fictícias de exemplo
-vendor/                             ExcelJS e JSZip embutidos (versões fixadas)
-docs/decisoes.md                    registro de decisões técnicas
+index.html                     aplicação (HTML, CSS e JavaScript embutidos)
+src/layout.js                  funções puras de cálculo usadas pelos testes
+tests/                         testes automatizados (Vitest)
+assets/fotos-exemplo/          8 fotos fictícias de exemplo
+assets/modelo/                 modelo .xlsx fictício de exemplo
+vendor/                        ExcelJS e JSZip (versões fixas)
+docs/decisoes.md               registro de decisões técnicas
+package.json                   scripts, metadados e dependências de dev
+package-lock.json              versões travadas das dependências de dev
+LICENSE                        licença MIT do projeto
+THIRD_PARTY_NOTICES.md         créditos e licenças das bibliotecas
+README.md                      este arquivo
 ```
 
-## Privacidade e dados
+O modelo fictício `assets/modelo/modelo-exemplo-ficticio.xlsx` tem a aba
+**"Relatório de ensaio"**, as 8 áreas mescladas e uma aba **"Dados"** vazia.
+Ele serve para testes e demonstração; **não substitui o modelo real**.
 
-- Use **somente** arquivos fictícios em `assets/`.
-- Nunca coloque dados reais, fotos reais ou planilhas da empresa no repositório.
-- `assets/dados-reais/` está no `.gitignore` por segurança.
-- A aplicação não faz requisições de rede: lê os arquivos escolhidos pelo
-  usuário e gera o download no próprio navegador.
+## Roadmap
 
-## Requisitos
-
-- Navegador: Chrome ou Edge atualizados.
-- Node.js 20+ e npm apenas para desenvolvimento e testes (a aplicação final não
-  depende deles).
+- [ ] Adicionar captura de tela da interface (veja
+      [Captura de tela](#captura-de-tela)).
+- [ ] Publicar a demo no GitHub Pages.
+- [ ] Validar as medidas com o modelo real, fora do repositório.
+- [ ] Reordenar fotos por arrastar e soltar, além das setas.
+- [ ] Exportar também em PDF.
+- [ ] Aceitar HEIC com conversão local.
+- [ ] Ampliar os testes de acessibilidade e de teclado.
 
 ## Limites conhecidos
 
-- A conversão de colunas/linhas para cm usa a fonte padrão do arquivo. A
-  centralização foi validada no Excel com o modelo fictício; o modelo real da
-  empresa ainda precisa ser conferido (pendência P1 do SPEC).
-- PDF, recorte manual, HEIC, login e histórico estão fora do escopo da v1.
+- Funciona apenas com a aba **"Relatório de ensaio"** e com as 8 áreas
+  previstas; outro layout exige revisar as medidas.
+- Limite de 8 fotos por relatório (Capa + Registros 1 a 7).
+- A foto é esticada para preencher a área e pode mudar de proporção.
+- Não há PDF, recorte manual, HEIC, login, histórico nem armazenamento local.
+- O modelo e as fotos precisam ser carregados novamente a cada sessão.
+- Se o modelo mudar de fonte ou de largura de coluna, a grade pode variar; o
+  cálculo usa as medidas gravadas no próprio `.xlsx`.
+
+## Captura de tela
+
+**TODO:** adicionar uma captura da interface em `docs/captura.png` e exibi-la
+aqui. Use apenas o modelo e as fotos fictícias de `assets/`; não inclua dados
+reais.
+
+## Licença
+
+Distribuído sob a licença MIT. Veja [LICENSE](LICENSE).
+
+## Créditos
+
+- **ExcelJS 4.4.0** — MIT — <https://github.com/exceljs/exceljs>
+- **JSZip 3.10.2** — MIT — <https://stuk.github.io/jszip/>
+
+Detalhes, versões e SHA-256 em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
