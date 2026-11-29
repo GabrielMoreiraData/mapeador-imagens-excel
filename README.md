@@ -124,6 +124,7 @@ package-lock.json              versões travadas das dependências de dev
 LICENSE                        licença MIT do projeto
 THIRD_PARTY_NOTICES.md         créditos e licenças das bibliotecas
 AGENTS.md                      regras para agentes de IA
+CHANGELOG.md                   histórico de versões
 README.md                      este arquivo
 ```
 
