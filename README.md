@@ -55,8 +55,9 @@ Os testes usam [Vitest](https://vitest.dev/) e não precisam de navegador:
 - `tests/ordenacao.test.js`: troca e remoção de fotos usadas pelas setas
   (RF06).
 
-O projeto fica em `a raiz do repositorio`, um caminho sem
-`#`. (O local anterior, dentro de `#Data`, quebrava o Vite/Vitest.)
+O projeto se chama `relatorio-ensaio-fotos` e roda em qualquer pasta sem `#` no
+caminho. (O local anterior, dentro de uma pasta com `#`, quebrava o
+Vite/Vitest.)
 
 ## Assets fictícios
 

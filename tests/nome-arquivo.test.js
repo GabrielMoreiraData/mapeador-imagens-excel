@@ -52,9 +52,9 @@ describe("nome base do modelo (A2)", () => {
 
   it("mantém nomes sem extensão e usa o padrão quando vazio", () => {
     expect(nomeBaseDoModelo("modelo")).toBe("modelo");
-    expect(nomeBaseDoModelo("")).toBe("relatorio-ensaio");
-    expect(nomeBaseDoModelo(null)).toBe("relatorio-ensaio");
-    expect(nomeBaseDoModelo(undefined)).toBe("relatorio-ensaio");
+    expect(nomeBaseDoModelo("")).toBe("relatorio-ensaio-fotos");
+    expect(nomeBaseDoModelo(null)).toBe("relatorio-ensaio-fotos");
+    expect(nomeBaseDoModelo(undefined)).toBe("relatorio-ensaio-fotos");
   });
 });
 
@@ -62,7 +62,7 @@ describe("resolução do nome do arquivo (A2)", () => {
   it("usa o nome do modelo quando o campo está vazio", () => {
     expect(nomeArquivoResolvido("", "ori - Copia.xlsx")).toBe("ori - Copia.xlsx");
     expect(nomeArquivoResolvido("", "modelo.xlsx")).toBe("modelo.xlsx");
-    expect(nomeArquivoResolvido("", "")).toBe("relatorio-ensaio.xlsx");
+    expect(nomeArquivoResolvido("", "")).toBe("relatorio-ensaio-fotos.xlsx");
   });
 
   it("acrescenta um único .xlsx ao nome digitado", () => {
