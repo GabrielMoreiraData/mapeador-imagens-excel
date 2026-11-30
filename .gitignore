@@ -12,4 +12,10 @@ REVIEW.md
 SPEC.md
 STATUS.md
 TASKS.md
-assets/modelo/ori - Copia.xlsx
+# Arquivos locais que podem conter dados reais ou o nome da empresa
+BRIEFING_AMOSTRA.md
+AMOSTRA*.xlsx
+tstcrt.xlsx
+.antigravity/
+assets/modelo/*.xlsx
+!assets/modelo/modelo-exemplo-ficticio.xlsx
