@@ -132,16 +132,7 @@ O modelo fictício `assets/modelo/modelo-exemplo-ficticio.xlsx` tem a aba
 **"Relatório de ensaio"**, as 8 áreas mescladas e uma aba **"Dados"** vazia.
 Ele serve para testes e demonstração; **não substitui o modelo real**.
 
-## Roadmap
 
-- [ ] Adicionar captura de tela da interface (veja
-      [Captura de tela](#captura-de-tela)).
-- [x] Publicar a demo no GitHub Pages.
-- [ ] Validar as medidas com o modelo real, fora do repositório.
-- [ ] Reordenar fotos por arrastar e soltar, além das setas.
-- [ ] Exportar também em PDF.
-- [ ] Aceitar HEIC com conversão local.
-- [ ] Ampliar os testes de acessibilidade e de teclado.
 
 ## Limites conhecidos
 
